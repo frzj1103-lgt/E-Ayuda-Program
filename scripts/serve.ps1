@@ -52,6 +52,7 @@ try {
         ".jpg"  { "image/jpeg" }
         ".jpeg" { "image/jpeg" }
         ".ico"  { "image/x-icon" }
+        ".mp4"  { "video/mp4" }
         default { "application/octet-stream" }
       }
       $bytes = [System.IO.File]::ReadAllBytes($filePath)
@@ -62,6 +63,10 @@ try {
       if ($context.Request.HttpMethod -ne "HEAD") {
         $response.OutputStream.Write($bytes, 0, $bytes.Length)
       }
+    } catch [System.Net.HttpListenerException] {
+      Write-Warning "Client disconnected before the response completed: $($_.Exception.Message)"
+    } catch [System.IO.IOException] {
+      Write-Warning "Could not complete the HTTP response: $($_.Exception.Message)"
     } finally {
       $response.Close()
     }

@@ -81,19 +81,6 @@ a {
   padding: 2px 6px;
 }
 
-.brand-mark,
-.footer-mark {
-  display: grid;
-  width: 40px;
-  height: 40px;
-  flex: 0 0 auto;
-  place-items: center;
-  border-radius: 12px;
-  background: rgba(165, 205, 235, 0.18);
-  color: #b7daf3;
-  font-size: 23px;
-}
-
 .brand-copy,
 .account-copy {
   display: flex;
@@ -104,14 +91,6 @@ a {
 .brand-copy strong {
   font-size: 18px;
   line-height: 1.15;
-}
-
-.brand-copy small {
-  max-width: 142px;
-  margin-top: 4px;
-  color: #b8cce0;
-  font-size: 10px;
-  line-height: 1.35;
 }
 
 .sidebar-label {
@@ -189,19 +168,6 @@ a {
   line-height: 1.45;
 }
 
-.public-link {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 18px 8px 0;
-  color: #d4e4f2;
-  font-size: 12px;
-}
-
-.public-link:hover {
-  color: #fff;
-}
-
 .main-content {
   min-height: 100vh;
   margin-left: 230px;
@@ -238,31 +204,6 @@ a {
   display: flex;
   align-items: center;
   gap: 10px;
-}
-
-.icon-button {
-  position: relative;
-  display: grid;
-  width: 36px;
-  height: 36px;
-  place-items: center;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: white;
-  color: #365a78;
-  cursor: pointer;
-}
-
-.avatar {
-  display: grid;
-  width: 36px;
-  height: 36px;
-  place-items: center;
-  border-radius: 9px;
-  background: #3478a8;
-  color: white;
-  font-size: 11px;
-  font-weight: 700;
 }
 
 .account-copy strong {
@@ -535,6 +476,34 @@ a {
   background: #1c6eae;
 }
 
+.program-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.modify-program-button,
+.delete-program-button {
+  margin-top: 0;
+  padding: 6px 12px;
+  border: 1px solid #cbd9e5;
+  border-radius: 8px;
+  background: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.modify-program-button {
+  color: #1769a6;
+}
+
+.modify-program-button:hover {
+  background: #edf6fc;
+}
+
 .applications-panel {
   scroll-margin-top: 85px;
 }
@@ -631,6 +600,34 @@ a {
   margin: 4px 0 0;
   color: #8596a7;
   font-size: 9px;
+}
+
+.group-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.group-controls .applicant-count {
+  margin-left: 0;
+}
+
+.delete-group-program-button {
+  min-height: 28px;
+  padding: 0 8px;
+  border: 1px solid #edcaca;
+  border-radius: 6px;
+  background: #fff;
+  color: #a33a3a;
+  cursor: pointer;
+  font-size: 9px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.delete-group-program-button:hover {
+  background: #fff3f3;
 }
 
 .applicant-count {
@@ -759,6 +756,15 @@ a {
   color: #18835e;
 }
 
+.row-actions .delete-application-button {
+  border-color: #edcaca;
+  color: #a33a3a;
+}
+
+.row-actions .delete-application-button:hover {
+  background: #fff3f3;
+}
+
 .row-actions .reject-button,
 .dialog-actions .reject-button {
   border-color: #edcaca;
@@ -768,13 +774,6 @@ a {
 .row-actions .reject-button:hover,
 .dialog-actions .reject-button:hover {
   background: #fff3f3;
-}
-
-.row-actions .icon-button {
-  width: 29px;
-  padding: 0;
-  color: #75899c;
-  font-size: 16px;
 }
 
 .row-actions button:hover {
@@ -1003,10 +1002,129 @@ body {
   gap: 8px;
 }
 
+.requirements-editor {
+  display: grid;
+  gap: 8px;
+}
+
+.requirements-editor-label {
+  margin-top: 4px;
+  color: #294a66;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.requirements-list {
+  display: grid;
+  gap: 8px;
+}
+
+.requirement-editor-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.requirement-name-input {
+  min-width: 0;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid #ccd9e5;
+  border-radius: 8px;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+}
+
+.remove-requirement-button,
+.add-requirement-button {
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid #cbd9e5;
+  border-radius: 7px;
+  background: #fff;
+  color: #1769a6;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.remove-requirement-button {
+  color: #b42318;
+}
+
+.add-requirement-button {
+  justify-self: start;
+}
+
 .dialog-actions {
   display: flex;
   gap: 8px;
   margin-top: 20px;
+}
+
+.rejection-dialog {
+  width: min(92vw, 520px);
+  padding: 22px;
+  border: 1px solid #cbd9e5;
+  border-radius: 12px;
+  color: #173b59;
+  box-shadow: 0 18px 50px rgba(8, 29, 47, 0.28);
+}
+
+.rejection-dialog::backdrop {
+  background: rgba(8, 29, 47, 0.52);
+}
+
+.rejection-form {
+  display: grid;
+  gap: 10px;
+}
+
+.rejection-form label {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.rejection-form textarea {
+  width: 100%;
+  min-height: 150px;
+  box-sizing: border-box;
+  resize: vertical;
+  border: 1px solid #b9cad8;
+  border-radius: 8px;
+  padding: 12px;
+  color: #173b59;
+  font: inherit;
+}
+
+.rejection-form textarea:focus {
+  border-color: #a33a3a;
+  outline: 3px solid rgba(163, 58, 58, 0.12);
+}
+
+.rejection-error {
+  min-height: 18px;
+  margin: 0;
+  color: #a33a3a;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.reject-submit-button {
+  min-height: 42px;
+  border: 1px solid #a33a3a;
+  border-radius: 8px;
+  background: #a33a3a;
+  color: #fff;
+  cursor: pointer;
+  font-weight: 800;
+}
+
+.reject-submit-button:disabled {
+  cursor: wait;
+  opacity: 0.65;
 }
 
 .dialog-actions button {
@@ -1024,31 +1142,6 @@ body {
 .dialog-actions .confirm-button {
   border-color: #b8decf;
   color: #18835e;
-}
-
-.review-notes-label {
-  display: block;
-  margin: 18px 0 7px;
-  color: #526d85;
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.review-notes-input {
-  width: 100%;
-  min-height: 76px;
-  padding: 9px 10px;
-  resize: vertical;
-  border: 1px solid #ccd9e5;
-  border-radius: 8px;
-  color: var(--ink);
-  font: inherit;
-  font-size: 12px;
-}
-
-.review-notes-input:focus {
-  outline: 3px solid rgba(22, 114, 185, 0.16);
-  border-color: var(--blue);
 }
 
 .program-form .auth-message {
@@ -1130,8 +1223,7 @@ body {
   }
 
   .sidebar-label,
-  .sidebar-note,
-  .public-link {
+  .sidebar-note {
     display: none;
   }
 
@@ -1386,22 +1478,6 @@ body {
   background: rgba(255, 255, 255, 0.2);
 }
 
-.public-link {
-  flex: 0 0 auto;
-  padding: 11px 14px;
-  border-radius: 4px;
-  background: #fff;
-  color: #102a3d;
-  font-size: 0.72rem;
-  font-weight: 800;
-  text-transform: uppercase;
-}
-
-.public-link:hover {
-  color: #102a3d;
-  background: #edf5fc;
-}
-
 .main-content {
   min-height: calc(100vh - 84px);
   margin-left: 0;
@@ -1517,13 +1593,8 @@ body {
     font-size: 0.64rem;
   }
 
-  .public-link {
-    padding: 9px 10px;
-    font-size: 0.62rem;
-  }
 }
 
-/* ===== NEW: application details (ID + signature) ===== */
 #application-dialog {
   width: min(92vw, 560px);
   max-height: min(90vh, 860px);
@@ -1533,6 +1604,12 @@ body {
   display: grid;
   gap: 14px;
   margin: 18px 0 4px;
+}
+
+.detail-files-heading {
+  margin: 0;
+  color: #173b59;
+  font-size: 14px;
 }
 
 .detail-file {
@@ -1565,7 +1642,6 @@ body {
   background: #fff;
 }
 
-/* ===== NEW: confirmed applicants list + delete program ===== */
 .confirmed-panel {
   margin-top: 20px;
 }
@@ -1577,27 +1653,50 @@ body {
   gap: 12px;
 }
 
-.confirmed-names {
+.confirmed-program-groups {
   max-height: 360px;
-  margin: 0;
-  padding: 4px 0 4px 28px;
   overflow-y: auto;
+}
+
+.confirmed-program-group {
+  padding: 10px 12px;
+  border-bottom: 1px solid #e7edf2;
+}
+
+.confirmed-program-group:last-child {
+  border-bottom: 0;
+}
+
+.confirmed-program-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.confirmed-program-heading h4 {
+  margin: 0;
+  color: #173b59;
+  font-size: 12px;
+}
+
+.confirmed-program-heading span {
+  color: #6d8498;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.confirmed-names {
+  margin: 6px 0 0;
+  padding: 0 0 0 24px;
   color: #173b59;
   font-size: 13px;
   line-height: 2;
 }
 
 .delete-program-button {
-  margin-top: 10px;
-  padding: 6px 12px;
   border: 1px solid #e3b4b4;
-  border-radius: 8px;
-  background: #fff;
   color: #b42318;
-  cursor: pointer;
-  font: inherit;
-  font-size: 11px;
-  font-weight: 700;
 }
 
 .delete-program-button:hover {

@@ -37,9 +37,6 @@
           <a class="nav-link" href="#programs">
             <span class="nav-icon" aria-hidden="true">▤</span>Programs
           </a>
-          <a class="nav-link" href="#applications" data-filter-status="confirmed">
-            <span class="nav-icon" aria-hidden="true">✓</span>Confirmed
-          </a>
           <a class="nav-link" href="#confirmed">
             <span class="nav-icon" aria-hidden="true">☰</span>Confirmed list
           </a>
@@ -161,12 +158,11 @@
 
             <div class="application-groups" id="application-groups" aria-live="polite"></div>
           </section>
-          <!-- NEW: list of confirmed applicants (names only) -->
           <section class="panel confirmed-panel" id="confirmed">
             <div class="applications-heading">
               <div>
                 <h3>Confirmed applicants</h3>
-                <p>Names of confirmed applicants only.</p>
+                <p>Confirmed applicants grouped by program.</p>
               </div>
               <div class="confirmed-actions">
                 <span class="applicant-count" id="confirmed-count">0 confirmed</span>
@@ -188,12 +184,28 @@
       <div id="application-details"></div>
     </dialog>
 
+    <dialog class="rejection-dialog" id="rejection-dialog">
+      <form id="rejection-form" class="rejection-form">
+        <label for="rejection-comment">Comment</label>
+        <textarea
+          id="rejection-comment"
+          name="comment"
+          rows="6"
+          maxlength="1000"
+          placeholder="Explain why this application is being rejected."
+          required
+        ></textarea>
+        <p class="rejection-error" id="rejection-error" role="alert"></p>
+        <button class="reject-submit-button" id="confirm-rejection" type="submit">Reject</button>
+      </form>
+    </dialog>
+
     <dialog class="application-dialog" id="program-dialog">
       <form class="program-form" id="program-form">
         <div class="dialog-title-row">
           <div>
             <p class="auth-eyebrow">PROGRAM MANAGEMENT</p>
-            <h2>Create a program</h2>
+            <h2 id="program-dialog-title">Create a program</h2>
           </div>
           <button class="dialog-close" type="button" id="close-program" aria-label="Close program form">×</button>
         </div>
@@ -211,8 +223,11 @@
         <textarea id="program-description" name="description" rows="3" maxlength="1500" required></textarea>
         <label for="program-eligibility">Eligibility</label>
         <textarea id="program-eligibility" name="eligibility" rows="2" maxlength="1000" required></textarea>
-        <label for="program-requirements">Required documents (one per line)</label>
-        <textarea id="program-requirements" name="requirements" rows="3"></textarea>
+        <div class="requirements-editor">
+          <span class="requirements-editor-label">Required documents</span>
+          <div id="program-requirements" class="requirements-list"></div>
+          <button class="add-requirement-button" id="add-program-requirement" type="button">＋ Add document</button>
+        </div>
         <div class="program-form-row">
           <div>
             <label for="program-deadline">Application deadline</label>

@@ -36,6 +36,14 @@ function renderApplications(applications, programs) {
     const status = element("span", `my-status ${application.status}`, application.status);
     const submitted = element("p", "", `Submitted ${formatDate(application.submitted_at)}`);
     card.append(title, status, submitted);
+    if (application.status === "rejected" && application.reviewer_notes) {
+      const reason = element("div", "rejection-reason");
+      reason.append(
+        element("strong", "", "Rejection reason"),
+        element("p", "", application.reviewer_notes),
+      );
+      card.append(reason);
+    }
     list.append(card);
   }
 }
@@ -59,7 +67,7 @@ async function loadMyApplications() {
   document.querySelector("#account-intro").textContent = `Signed in as ${user.email}`;
   const { data: applications, error: applicationError } = await supabase
     .from("applications")
-    .select("id,program_id,status,submitted_at")
+    .select("program_id,status,submitted_at,reviewer_notes")
     .eq("applicant_user_id", user.id)
     .order("submitted_at", { ascending: false });
 

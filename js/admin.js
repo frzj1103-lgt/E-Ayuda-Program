@@ -10,10 +10,18 @@ const statusFilter = document.querySelector("#status-filter");
 const applicationGroups = document.querySelector("#application-groups");
 const applicationDialog = document.querySelector("#application-dialog");
 const applicationDetails = document.querySelector("#application-details");
+const rejectionDialog = document.querySelector("#rejection-dialog");
+const rejectionForm = document.querySelector("#rejection-form");
+const rejectionComment = document.querySelector("#rejection-comment");
+const rejectionError = document.querySelector("#rejection-error");
+const confirmRejectionButton = document.querySelector("#confirm-rejection");
 const programDialog = document.querySelector("#program-dialog");
 const programForm = document.querySelector("#program-form");
 const programMessage = document.querySelector("#program-message");
 const saveProgramButton = document.querySelector("#save-program-button");
+const programDialogTitle = document.querySelector("#program-dialog-title");
+const programRequirements = document.querySelector("#program-requirements");
+const addProgramRequirementButton = document.querySelector("#add-program-requirement");
 
 const requiredConfig = [SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY];
 const configIsPresent = requiredConfig.every(
@@ -23,7 +31,7 @@ const configIsPresent = requiredConfig.every(
 let supabase;
 let currentUser;
 let applications = [];
-let confirmedApplicants = []; // NEW
+let confirmedApplicants = [];
 let programs = [];
 let weekApplications = [];
 let applicationCountsByProgram = new Map();
@@ -32,6 +40,7 @@ let pendingApplicationCount = 0;
 let confirmedApplicationCount = 0;
 let isLoading = false;
 let isRedirectingToLogin = false;
+let editingProgram = null;
 
 function showAccessMessage(message, isError = false) {
   adminLoading.hidden = false;
@@ -149,13 +158,48 @@ function renderPrograms() {
     bar.style.setProperty("--progress", `${progress}%`);
     track.append(bar);
     item.append(label, track);
-    // NEW: delete button
+    const actions = makeElement("div", "program-actions");
+    const modifyButton = makeElement("button", "modify-program-button", "Modify");
+    modifyButton.type = "button";
+    modifyButton.addEventListener("click", () => openProgramEditor(program));
     const deleteButton = makeElement("button", "delete-program-button", "Delete program");
     deleteButton.type = "button";
     deleteButton.addEventListener("click", () => deleteProgram(program, deleteButton));
-    item.append(deleteButton);
+    actions.append(modifyButton, deleteButton);
+    item.append(actions);
     list.append(item);
   }
+}
+
+function addProgramRequirement(value = "") {
+  const row = makeElement("div", "requirement-editor-row");
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "requirement-name-input";
+  input.maxLength = 120;
+  input.required = true;
+  input.placeholder = "e.g. Certificate of Indigency";
+  input.value = value;
+  input.setAttribute("aria-label", "Required document name");
+  const removeButton = makeElement("button", "remove-requirement-button", "Remove");
+  removeButton.type = "button";
+  removeButton.addEventListener("click", () => row.remove());
+  row.append(input, removeButton);
+  programRequirements.append(row);
+}
+
+function readProgramRequirements() {
+  const names = [...programRequirements.querySelectorAll(".requirement-name-input")]
+    .map((input) => input.value.trim())
+    .filter(Boolean);
+  const uniqueNames = new Set(names.map((name) => name.toLocaleLowerCase()));
+  if (uniqueNames.size !== names.length) {
+    throw new Error("Each required document must have a unique name.");
+  }
+  if (programRequirements.querySelector(".requirement-name-input:invalid")) {
+    throw new Error("Enter a name for each required document or remove the empty row.");
+  }
+  return names;
 }
 
 function renderApplications() {
@@ -192,7 +236,15 @@ function renderApplications() {
       makeElement("h4", "", program?.name ?? "Unknown program"),
       makeElement("p", "", program?.eligibility ?? ""),
     );
-    heading.append(dot, title, makeElement("span", "applicant-count", `${groupApplications.length} ${groupApplications.length === 1 ? "applicant" : "applicants"}`));
+    const controls = makeElement("div", "group-controls");
+    controls.append(makeElement("span", "applicant-count", `${groupApplications.length} ${groupApplications.length === 1 ? "applicant" : "applicants"}`));
+    if (program) {
+      const deleteProgramButton = makeElement("button", "delete-group-program-button", "Delete program");
+      deleteProgramButton.type = "button";
+      deleteProgramButton.addEventListener("click", () => deleteProgram(program, deleteProgramButton));
+      controls.append(deleteProgramButton);
+    }
+    heading.append(dot, title, controls);
     const tableHeading = makeElement("div", "table-heading");
     for (const label of ["Applicant", "Submitted", "Status"]) tableHeading.append(makeElement("span", "", label));
     tableHeading.append(makeElement("span", "sr-only", "Actions"));
@@ -224,6 +276,12 @@ function renderApplicationRow(application, rowNumber) {
   viewButton.addEventListener("click", () => showApplicationDetails(application));
   actions.append(viewButton);
 
+  const deleteButton = makeElement("button", "delete-application-button", "Delete");
+  deleteButton.type = "button";
+  deleteButton.setAttribute("aria-label", `Delete application from ${application.applicant_name}`);
+  deleteButton.addEventListener("click", () => deleteApplication(application, deleteButton));
+  actions.append(deleteButton);
+
   if (application.status === "pending") {
     const confirmButton = makeElement("button", "confirm-button", "✓ Confirm");
     confirmButton.type = "button";
@@ -231,7 +289,7 @@ function renderApplicationRow(application, rowNumber) {
     actions.append(confirmButton);
     const rejectButton = makeElement("button", "reject-button", "Reject");
     rejectButton.type = "button";
-    rejectButton.addEventListener("click", () => updateApplicationStatus(application, "rejected", rejectButton));
+    rejectButton.addEventListener("click", () => openRejectionDialog(application));
     actions.append(rejectButton);
   }
 
@@ -243,12 +301,9 @@ function capitalize(value) {
   return value ? value[0].toUpperCase() + value.slice(1) : "Unknown";
 }
 
-// ===== NEW: show the uploaded ID and signature (private bucket -> signed URLs) =====
-function showApplicationFiles(application) {
-  const files = [
-    ["Valid government ID", application.id_path],
-    ["Signature", application.signature_path],
-  ];
+async function showApplicationFiles(application) {
+  const files = [["Signature", application.signature_path]];
+  if (application.id_path) files.unshift(["Valid government ID", application.id_path]);
   const section = makeElement("div", "detail-files");
 
   for (const [label, path] of files) {
@@ -281,12 +336,76 @@ function showApplicationFiles(application) {
         image.alt = label;
         link.append(image);
         status.replaceWith(link);
+      })
+      .catch((error) => {
+        status.textContent = `Could not load file: ${error instanceof Error ? error.message : String(error)}`;
       });
   }
   applicationDetails.append(section);
-}
-// ===== END NEW =====
 
+  let documents;
+  let error;
+  try {
+    ({ data: documents, error } = await supabase
+      .from("application_documents")
+      .select("requirement_name,storage_path")
+      .eq("application_id", application.id)
+      .order("requirement_name"));
+  } catch (requestError) {
+    if (!section.isConnected) return;
+    const documentsSection = makeElement("div", "detail-files");
+    documentsSection.append(
+      makeElement("h3", "detail-files-heading", "Required documents"),
+      makeElement(
+        "p",
+        "detail-file-empty",
+        `Could not load required documents: ${requestError instanceof Error ? requestError.message : String(requestError)}`,
+      ),
+    );
+    applicationDetails.append(documentsSection);
+    return;
+  }
+  if (!section.isConnected) return;
+
+  const documentsSection = makeElement("div", "detail-files");
+  documentsSection.append(makeElement("h3", "detail-files-heading", "Required documents"));
+  if (error) {
+    documentsSection.append(makeElement("p", "detail-file-empty", `Could not load required documents: ${error.message}`));
+    applicationDetails.append(documentsSection);
+    return;
+  }
+  if (!documents?.length) {
+    documentsSection.append(makeElement("p", "detail-file-empty", "No additional documents were required."));
+    applicationDetails.append(documentsSection);
+    return;
+  }
+
+  for (const uploadedDocument of documents) {
+    const box = makeElement("div", "detail-file");
+    box.append(makeElement("p", "detail-file-label", uploadedDocument.requirement_name));
+    const status = makeElement("p", "detail-file-empty", "Loading…");
+    box.append(status);
+    documentsSection.append(box);
+    try {
+      const { data, error: signedUrlError } = await supabase.storage
+        .from("application-files")
+        .createSignedUrl(uploadedDocument.storage_path, 600);
+      if (signedUrlError || !data?.signedUrl) {
+        status.textContent = `Could not load file: ${signedUrlError?.message ?? "unknown error"}`;
+        continue;
+      }
+      const link = document.createElement("a");
+      link.href = data.signedUrl;
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.textContent = "Open uploaded document";
+      status.replaceWith(link);
+    } catch (requestError) {
+      status.textContent = `Could not load file: ${requestError instanceof Error ? requestError.message : String(requestError)}`;
+    }
+  }
+  if (section.isConnected) applicationDetails.append(documentsSection);
+}
 function showApplicationDetails(application) {
   const program = programs.find((item) => item.id === application.program_id);
   applicationDetails.replaceChildren();
@@ -298,7 +417,6 @@ function showApplicationDetails(application) {
   const details = [
     ["Program", program?.name ?? "Unknown program"],
     ["Email", application.applicant_email],
-    // NEW: fields from the application form
     ["First name", application.first_name || "Not provided"],
     ["Middle name", application.middle_name || "Not provided"],
     ["Last name", application.last_name || "Not provided"],
@@ -309,12 +427,15 @@ function showApplicationDetails(application) {
     ["Status", capitalize(application.status)],
     ["Submitted", formatDate(application.submitted_at)],
   ];
+  if (application.status === "rejected" && application.reviewer_notes) {
+    details.push(["Rejection reason", application.reviewer_notes]);
+  }
   const list = makeElement("dl", "details-list");
   for (const [label, value] of details) {
     list.append(makeElement("dt", "", label), makeElement("dd", "", value));
   }
   applicationDetails.append(list);
-  showApplicationFiles(application); // NEW: government ID + signature
+  showApplicationFiles(application);
 
   if (application.status === "pending") {
     const actions = makeElement("div", "dialog-actions");
@@ -325,9 +446,7 @@ function showApplicationDetails(application) {
     });
     const rejectButton = makeElement("button", "reject-button", "Reject");
     rejectButton.type = "button";
-    rejectButton.addEventListener("click", async () => {
-      if (await updateApplicationStatus(application, "rejected", rejectButton)) applicationDialog.close();
-    });
+    rejectButton.addEventListener("click", () => openRejectionDialog(application));
     actions.append(confirmButton, rejectButton);
     applicationDetails.append(actions);
   }
@@ -354,6 +473,91 @@ async function updateApplicationStatus(application, status, button, reviewerNote
   return true;
 }
 
+async function deleteApplication(application, button) {
+  const programName = programs.find((program) => program.id === application.program_id)?.name ?? "this program";
+  if (!window.confirm(
+    `Delete ${application.applicant_name}'s application for "${programName}"? This cannot be undone.`,
+  )) return;
+
+  button.disabled = true;
+  setDashboardMessage("Deleting application…");
+  const { data: documents, error: documentsError } = await supabase
+    .from("application_documents")
+    .select("storage_path")
+    .eq("application_id", application.id);
+  if (documentsError) {
+    button.disabled = false;
+    setDashboardMessage(`Could not load application files before deletion: ${documentsError.message}`, true);
+    return;
+  }
+
+  const filePaths = [...new Set([
+    application.id_path,
+    application.signature_path,
+    ...(documents ?? []).map((document) => document.storage_path),
+  ].filter(Boolean))];
+  const { data: deleted, error } = await supabase.rpc("delete_application_as_admin", {
+    p_application_id: application.id,
+  });
+  if (error) {
+    button.disabled = false;
+    setDashboardMessage(`Could not delete application: ${error.message}`, true);
+    return;
+  }
+  if (!deleted) {
+    button.disabled = false;
+    setDashboardMessage("The application was not found or has already been deleted.", true);
+    return;
+  }
+
+  const { error: fileError } = filePaths.length
+    ? await supabase.storage.from("application-files").remove(filePaths)
+    : { error: null };
+  await loadDashboard();
+  if (fileError) {
+    setDashboardMessage(`Application deleted, but some uploaded files could not be removed: ${fileError.message}`, true);
+    return;
+  }
+  setDashboardMessage("Application and uploaded files deleted.");
+}
+
+let rejectionApplication = null;
+
+function openRejectionDialog(application) {
+  rejectionApplication = application;
+  rejectionForm.reset();
+  rejectionError.textContent = "";
+  confirmRejectionButton.disabled = false;
+  rejectionDialog.showModal();
+  rejectionComment.focus();
+}
+
+rejectionForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const reviewerNotes = rejectionComment.value.trim();
+  if (!rejectionApplication) return;
+  if (!reviewerNotes) {
+    rejectionError.textContent = "Please enter a comment before rejecting.";
+    rejectionComment.focus();
+    return;
+  }
+
+  confirmRejectionButton.disabled = true;
+  rejectionError.textContent = "";
+  const accepted = await updateApplicationStatus(
+    rejectionApplication,
+    "rejected",
+    confirmRejectionButton,
+    reviewerNotes,
+  );
+  if (accepted) {
+    rejectionDialog.close();
+    if (applicationDialog.open) applicationDialog.close();
+  } else {
+    confirmRejectionButton.disabled = false;
+  }
+});
+
 async function loadDashboard() {
   if (isLoading) return;
   const loadingUserId = currentUser?.id;
@@ -371,11 +575,11 @@ async function loadDashboard() {
     const [programResult, applicationResult, totalResult, pendingResult, confirmedResult, weekResult] = await Promise.all([
       supabase
         .from("programs")
-        .select("id,name,category,description,eligibility,requirements,application_deadline,slot_limit,is_active,created_at")
+        .select("id,name,category,description,eligibility,requirements,application_deadline,slot_limit,is_active")
         .order("created_at", { ascending: false }),
       supabase
         .from("applications")
-        .select("id,program_id,applicant_name,applicant_email,applicant_phone,status,submitted_at,first_name,middle_name,last_name,age,sex,address,id_path,signature_path")
+        .select("id,program_id,applicant_name,applicant_email,applicant_phone,status,submitted_at,first_name,middle_name,last_name,age,sex,address,id_path,signature_path,reviewer_notes")
         .order("submitted_at", { ascending: false })
         .range(0, 499),
       supabase.from("applications").select("id", { count: "exact", head: true }),
@@ -398,7 +602,6 @@ async function loadDashboard() {
     programs = programResult.data;
     applications = applicationResult.data.map((application) => ({
       ...application,
-      // NEW: build the full name from the new fields if applicant_name is empty
       applicant_name: application.applicant_name
         || [application.first_name, application.middle_name, application.last_name].filter(Boolean).join(" ")
         || "Unnamed applicant",
@@ -429,7 +632,7 @@ async function loadDashboard() {
     renderPrograms();
     renderChart();
     renderApplications();
-    await loadConfirmedApplicants(); // NEW
+    await loadConfirmedApplicants();
     setDashboardMessage("");
   } catch (error) {
     setDashboardMessage(error instanceof Error ? error.message : "Could not load dashboard data.", true);
@@ -439,7 +642,6 @@ async function loadDashboard() {
   }
 }
 
-// ===== NEW: list of confirmed applicants (names only) + PDF download =====
 function formatApplicantListName(application) {
   const given = [application.first_name, application.middle_name].filter(Boolean).join(" ");
   if (application.last_name && given) return `${application.last_name}, ${given}`;
@@ -454,7 +656,7 @@ async function loadConfirmedApplicants() {
     for (let from = 0; ; from += pageSize) {
       const { data, error } = await supabase
         .from("applications")
-        .select("id,applicant_name,first_name,middle_name,last_name")
+        .select("program_id,applicant_name,first_name,middle_name,last_name")
         .eq("status", "confirmed")
         .order("id")
         .range(from, from + pageSize - 1);
@@ -462,13 +664,35 @@ async function loadConfirmedApplicants() {
       rows.push(...data);
       if (data.length < pageSize) break;
     }
+    const programNames = new Map(programs.map((program) => [program.id, program.name]));
     confirmedApplicants = rows
-      .map(formatApplicantListName)
-      .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+      .map((application) => ({
+        programId: application.program_id,
+        programName: programNames.get(application.program_id) ?? "Unknown program",
+        name: formatApplicantListName(application),
+      }))
+      .sort((a, b) =>
+        a.programName.localeCompare(b.programName, undefined, { sensitivity: "base" })
+        || String(a.programId ?? "").localeCompare(String(b.programId ?? ""))
+        || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
+      );
     renderConfirmedApplicants();
   } catch (error) {
     container.replaceChildren(makeElement("p", "empty-message", `Could not load confirmed applicants: ${error.message}`));
   }
+}
+
+function getConfirmedApplicantGroups() {
+  const groups = new Map();
+  for (const applicant of confirmedApplicants) {
+    const group = groups.get(applicant.programId) ?? {
+      programName: applicant.programName,
+      applicants: [],
+    };
+    group.applicants.push(applicant.name);
+    groups.set(applicant.programId, group);
+  }
+  return [...groups.values()];
 }
 
 function renderConfirmedApplicants() {
@@ -484,11 +708,22 @@ function renderConfirmedApplicants() {
     return;
   }
 
-  const screenList = makeElement("ol", "confirmed-names");
-  for (const name of confirmedApplicants) {
-    screenList.append(makeElement("li", "", name));
+  const groupsContainer = makeElement("div", "confirmed-program-groups");
+  for (const group of getConfirmedApplicantGroups()) {
+    const groupSection = makeElement("section", "confirmed-program-group");
+    const heading = makeElement("div", "confirmed-program-heading");
+    heading.append(
+      makeElement("h4", "", group.programName),
+      makeElement("span", "", `${group.applicants.length} confirmed`),
+    );
+    const screenList = makeElement("ol", "confirmed-names");
+    for (const name of group.applicants) {
+      screenList.append(makeElement("li", "", name));
+    }
+    groupSection.append(heading, screenList);
+    groupsContainer.append(groupSection);
   }
-  container.append(screenList);
+  container.append(groupsContainer);
 }
 
 // Save a soft copy as a PDF file
@@ -505,27 +740,47 @@ document.querySelector("#save-confirmed").addEventListener("click", async (event
     const pageHeight = doc.internal.pageSize.getHeight();
     const margin = 20;
     const lineHeight = 8;
-    const total = confirmedApplicants.length;
     const today = new Intl.DateTimeFormat("en", { dateStyle: "long" }).format(new Date());
+    const groups = getConfirmedApplicantGroups();
 
-    doc.setFont("times", "bold");
-    doc.setFontSize(18);
-    doc.text("Confirmed Applicants", pageWidth / 2, margin, { align: "center" });
-    doc.setFont("times", "normal");
-    doc.setFontSize(10);
-    doc.text(`E-Ayuda - ${today} - ${total} total`, pageWidth / 2, margin + 7, { align: "center" });
+    function writeProgramHeading(programName, programTotal, continued = false) {
+      doc.setFont("times", "bold");
+      doc.setFontSize(18);
+      doc.text("Confirmed Applicants", pageWidth / 2, margin, { align: "center" });
+      doc.setFont("times", "normal");
+      doc.setFontSize(10);
+      const countLabel = `${programTotal} confirmed ${programTotal === 1 ? "applicant" : "applicants"} for this program`;
+      doc.text(`E-Ayuda - ${today} - ${countLabel}`, pageWidth / 2, margin + 7, { align: "center" });
+      doc.setFont("times", "bold");
+      doc.setFontSize(14);
+      const heading = doc.splitTextToSize(
+        `${programName}${continued ? " (continued)" : ""}`,
+        pageWidth - margin * 2,
+      );
+      doc.text(heading, margin, margin + 19);
+      return margin + 19 + heading.length * 7;
+    }
 
-    doc.setFontSize(12);
-    let y = margin + 20;
-    confirmedApplicants.forEach((name, index) => {
-      const lines = doc.splitTextToSize(name, pageWidth - margin * 2 - 12);
-      if (y + lines.length * lineHeight > pageHeight - margin) {
+    let y;
+    groups.forEach((group, groupIndex) => {
+      if (groupIndex > 0) {
         doc.addPage();
-        y = margin;
       }
-      doc.text(`${index + 1}.`, margin + 8, y, { align: "right" });
-      doc.text(lines, margin + 12, y);
-      y += lines.length * lineHeight;
+      y = writeProgramHeading(group.programName, group.applicants.length);
+      doc.setFont("times", "normal");
+      doc.setFontSize(12);
+      group.applicants.forEach((name, index) => {
+        const lines = doc.splitTextToSize(name, pageWidth - margin * 2 - 12);
+        if (y + lines.length * lineHeight > pageHeight - margin) {
+          doc.addPage();
+          y = writeProgramHeading(group.programName, group.applicants.length, true);
+          doc.setFont("times", "normal");
+          doc.setFontSize(12);
+        }
+        doc.text(`${index + 1}.`, margin + 8, y, { align: "right" });
+        doc.text(lines, margin + 12, y);
+        y += lines.length * lineHeight;
+      });
     });
 
     const pages = doc.getNumberOfPages();
@@ -543,61 +798,38 @@ document.querySelector("#save-confirmed").addEventListener("click", async (event
     button.disabled = confirmedApplicants.length === 0;
   }
 });
-// ===== END NEW =====
-
-// ===== NEW: delete an active program =====
 async function deleteProgram(program, button) {
-  const received = applicationCountsByProgram.get(program.id) ?? 0;
-  const warning = received > 0 ? `It has ${received} pending/confirmed application(s). ` : "";
-  if (!window.confirm(`${warning}Delete "${program.name}"? This cannot be undone.`)) return;
+  if (!window.confirm(
+    `Delete "${program.name}" and every application and uploaded document linked to it? This cannot be undone.`,
+  )) return;
 
   button.disabled = true;
-  setDashboardMessage("");
-  const { data, error } = await supabase
-    .from("programs")
-    .delete()
-    .eq("id", program.id)
-    .select("id");
-
+  setDashboardMessage("Deleting program and its applications…");
+  const { data, error } = await supabase.rpc("delete_program_as_admin", {
+    p_program_id: program.id,
+  });
   if (error) {
     button.disabled = false;
-    // 23503 = the program still has applications linked to it
-    if (error.code === "23503") {
-      if (window.confirm(`"${program.name}" can't be deleted because applications are linked to it.\n\nClose it instead? It will be hidden from applicants and the applications are kept.`)) {
-        await closeProgram(program, button);
-      }
-      return;
-    }
     setDashboardMessage(`Could not delete program: ${error.message}`, true);
     return;
   }
-  if (!data || data.length === 0) {
+  if (!data?.deleted) {
     button.disabled = false;
-    setDashboardMessage("Nothing was deleted. Your account may be missing a delete policy on the programs table.", true);
+    setDashboardMessage("The program was not found or has already been deleted.", true);
     return;
   }
 
+  const filePaths = Array.isArray(data.file_paths) ? data.file_paths : [];
+  const { error: fileError } = filePaths.length
+    ? await supabase.storage.from("application-files").remove(filePaths)
+    : { error: null };
   await loadDashboard();
-  setDashboardMessage("Program deleted.");
-}
-
-async function closeProgram(program, button) {
-  button.disabled = true;
-  const { data, error } = await supabase
-    .from("programs")
-    .update({ is_active: false })
-    .eq("id", program.id)
-    .select("id");
-
-  if (error || !data || data.length === 0) {
-    button.disabled = false;
-    setDashboardMessage(error ? `Could not close program: ${error.message}` : "Could not close the program. Your account may be missing an update policy on the programs table.", true);
+  if (fileError) {
+    setDashboardMessage(`Program and applications deleted, but some uploaded files could not be removed: ${fileError.message}`, true);
     return;
   }
-  await loadDashboard();
-  setDashboardMessage("Program closed. Its applications were kept.");
+  setDashboardMessage("Program, applications, and uploaded files deleted.");
 }
-// ===== END NEW =====
 
 async function verifyAdmin(user) {
   if (!user) {
@@ -632,27 +864,64 @@ async function verifyAdmin(user) {
   await loadDashboard();
 }
 
-document.querySelector("#create-program-button").addEventListener("click", () => {
+function openProgramEditor(program) {
+  editingProgram = program;
   programForm.reset();
+  programRequirements.replaceChildren();
+  document.querySelector("#program-name").value = program.name;
+  document.querySelector("#program-category").value = program.category;
+  document.querySelector("#program-description").value = program.description;
+  document.querySelector("#program-eligibility").value = program.eligibility;
+  for (const requirement of program.requirements ?? []) addProgramRequirement(requirement);
+  document.querySelector("#program-deadline").value = program.application_deadline ?? "";
+  document.querySelector("#program-slots").value = program.slot_limit;
+  programDialogTitle.textContent = "Modify program";
+  saveProgramButton.textContent = "Save changes";
   programMessage.textContent = "";
+  programDialog.showModal();
+}
+
+function resetProgramEditor() {
+  editingProgram = null;
+  programForm.reset();
+  programRequirements.replaceChildren();
+  programDialogTitle.textContent = "Create a program";
+  saveProgramButton.textContent = "Create program";
+  programMessage.textContent = "";
+  programMessage.classList.remove("error");
+}
+
+document.querySelector("#create-program-button").addEventListener("click", () => {
+  resetProgramEditor();
   programDialog.showModal();
 });
 
-document.querySelector("#close-program").addEventListener("click", () => programDialog.close());
+addProgramRequirementButton.addEventListener("click", () => addProgramRequirement());
+
+document.querySelector("#close-program").addEventListener("click", () => {
+  programDialog.close();
+  resetProgramEditor();
+});
+
+programDialog.addEventListener("close", resetProgramEditor);
 
 programForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const formData = new FormData(programForm);
-  const requirements = String(formData.get("requirements"))
-    .split(/\r?\n/)
-    .map((item) => item.trim())
-    .filter(Boolean);
+  let requirements;
+  try {
+    requirements = readProgramRequirements();
+  } catch (error) {
+    programMessage.textContent = error.message;
+    programMessage.classList.add("error");
+    return;
+  }
 
   saveProgramButton.disabled = true;
-  programMessage.textContent = "Creating program…";
+  programMessage.textContent = editingProgram ? "Saving changes…" : "Creating program…";
   programMessage.classList.remove("error");
 
-  const { error } = await supabase.from("programs").insert({
+  const programValues = {
     name: String(formData.get("name")).trim(),
     category: String(formData.get("category")),
     description: String(formData.get("description")).trim(),
@@ -660,26 +929,40 @@ programForm.addEventListener("submit", async (event) => {
     requirements,
     application_deadline: String(formData.get("application_deadline")) || null,
     slot_limit: Number(formData.get("slot_limit")),
-    is_active: true,
-  });
+  };
+  const result = editingProgram
+    ? await supabase
+      .from("programs")
+      .update(programValues)
+      .eq("id", editingProgram.id)
+      .select("id")
+    : await supabase
+      .from("programs")
+      .insert({ ...programValues, is_active: true });
 
   saveProgramButton.disabled = false;
-  if (error) {
-    programMessage.textContent = `Could not create program: ${error.message}`;
+  if (result.error) {
+    programMessage.textContent = `Could not ${editingProgram ? "modify" : "create"} program: ${result.error.message}`;
+    programMessage.classList.add("error");
+    return;
+  }
+  if (editingProgram && !result.data?.length) {
+    programMessage.textContent = "The program was not saved. Your account may be missing an update policy.";
     programMessage.classList.add("error");
     return;
   }
 
+  const wasEditing = Boolean(editingProgram);
   programDialog.close();
+  resetProgramEditor();
   await loadDashboard();
-  setDashboardMessage("Program created.");
+  setDashboardMessage(wasEditing ? "Program updated." : "Program created.");
 });
 
 if (!configIsPresent) {
   showAccessMessage("Set your Supabase project URL and publishable key in js/supabase-config.js, then reload this page.", true);
 } else {
-  const supabaseClient = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
-  supabase = supabaseClient;
+  supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 
   document.querySelector("#sign-out").addEventListener("click", async () => {
     const { error } = await supabase.auth.signOut();
@@ -694,10 +977,6 @@ if (!configIsPresent) {
 
   searchInput.addEventListener("input", renderApplications);
   statusFilter.addEventListener("change", renderApplications);
-  document.querySelector("[data-filter-status='confirmed']").addEventListener("click", () => {
-    statusFilter.value = "confirmed";
-    renderApplications();
-  });
   supabase.auth.getSession().then(({ data, error }) => {
     if (error) {
       showAccessMessage(`Could not restore your session: ${error.message}`, true);

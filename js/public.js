@@ -9,11 +9,12 @@ const applyDialog = document.querySelector("#apply-dialog");
 const applyForm = document.querySelector("#apply-form");
 const applyMessage = document.querySelector("#apply-message");
 const submitButton = document.querySelector("#submit-application");
+const programDocumentRequirements = document.querySelector("#program-document-requirements");
 let programs = [];
 let selectedCategory = "all";
 let selectedProgram;
+let userApplicationsByProgram = new Map();
 
-// ===== NEW: signature pad + file upload helpers =====
 const signatureCanvas = document.querySelector("#signature-canvas");
 const signatureContext = signatureCanvas.getContext("2d");
 let isDrawing = false;
@@ -65,13 +66,28 @@ for (const radio of document.querySelectorAll('input[name="signature-mode"]')) {
 
 async function uploadFile(file, userId, label) {
   const extension = file.name ? file.name.split(".").pop() : "png";
-  const path = `${userId}/${crypto.randomUUID()}-${label}.${extension}`;
+  const safeLabel = label.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-|-$/g, "");
+  const path = `${userId}/${crypto.randomUUID()}-${safeLabel}.${extension}`;
   const { error } = await supabase.storage.from("application-files").upload(path, file);
   if (error) throw error;
   return path;
 }
-// ===== END NEW =====
 
+function renderProgramDocumentRequirements(requirements = []) {
+  programDocumentRequirements.replaceChildren();
+  for (const [index, requirement] of requirements.entries()) {
+    const label = createElement("label", "program-document-label", requirement);
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".pdf,image/*";
+    input.required = true;
+    input.dataset.requirementName = requirement;
+    input.id = `program-document-${index}`;
+    label.htmlFor = input.id;
+    programDocumentRequirements.append(label, input);
+  }
+  programDocumentRequirements.hidden = requirements.length === 0;
+}
 function createElement(tag, className, text) {
   const element = document.createElement(tag);
   if (className) element.className = className;
@@ -136,9 +152,21 @@ function renderPrograms() {
       requirements.append(createElement("li", "", requirement));
     }
 
-    const button = createElement("button", "apply-btn", "Apply for this program →");
+    const applicationStatus = userApplicationsByProgram.get(program.id)?.status;
+    const hasActiveApplication = applicationStatus === "pending" || applicationStatus === "confirmed";
+    const isRejected = applicationStatus === "rejected";
+    const button = createElement(
+      "button",
+      "apply-btn",
+      hasActiveApplication
+        ? applicationStatus === "confirmed" ? "Application confirmed" : "Application pending"
+        : isRejected ? "Apply again →" : "Apply for this program →",
+    );
     button.type = "button";
-    button.addEventListener("click", () => openApplication(program));
+    button.disabled = hasActiveApplication;
+    if (!hasActiveApplication) {
+      button.addEventListener("click", () => openApplication(program));
+    }
     card.append(top, title, description, eligibility, deadline, requirements, button);
     cardsElement.append(card);
   }
@@ -151,6 +179,32 @@ function setMessage(message, isError = false) {
 
 async function loadPrograms() {
   setMessage("");
+  userApplicationsByProgram = new Map();
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError) {
+    setMessage(`Could not verify sign-in: ${sessionError.message}`, true);
+    return;
+  }
+
+  const userId = sessionData.session?.user.id;
+  let applicationStatusError = "";
+  if (userId) {
+    const { data: applications, error: applicationsError } = await supabase
+      .from("applications")
+      .select("program_id,status")
+      .eq("applicant_user_id", userId)
+      .in("status", ["pending", "confirmed", "rejected"]);
+    if (applicationsError) {
+      applicationStatusError = `Could not check your existing applications: ${applicationsError.message}`;
+    } else {
+      for (const application of applications ?? []) {
+        const previous = userApplicationsByProgram.get(application.program_id);
+        if (!previous || application.status === "pending" || application.status === "confirmed") {
+          userApplicationsByProgram.set(application.program_id, application);
+        }
+      }
+    }
+  }
   const { data, error } = await supabase
     .from("programs")
     .select("id,name,category,description,eligibility,requirements,application_deadline,slot_limit,is_active")
@@ -171,6 +225,7 @@ async function loadPrograms() {
   ).length;
   programCount.textContent = `${acceptingCount} active ${acceptingCount === 1 ? "program" : "programs"}`;
   renderPrograms();
+  if (applicationStatusError) setMessage(applicationStatusError, true);
 }
 
 async function openApplication(program) {
@@ -187,14 +242,32 @@ async function openApplication(program) {
     return;
   }
 
-  const profileName = data.session.user.user_metadata?.full_name ?? "";
+  const existing = await supabase
+    .from("applications")
+    .select("status")
+    .eq("applicant_user_id", data.session.user.id)
+    .eq("program_id", program.id)
+    .in("status", ["pending", "confirmed"])
+    .limit(1);
+  if (existing.error) {
+    setMessage(`Could not check your existing application: ${existing.error.message}`, true);
+    return;
+  }
+  if (existing.data?.length) {
+    setMessage(
+      existing.data[0].status === "confirmed"
+        ? "This application has already been confirmed."
+        : "You already have a pending application for this program.",
+      true,
+    );
+    await loadPrograms();
+    return;
+  }
+
   document.querySelector("#apply-program-name").textContent = program.name;
   document.querySelector("#apply-account").textContent = `Applying as ${data.session.user.email}`;
-  // OLD (replaced by the new fields below):
-  // document.querySelector("#applicant-name").value = profileName;
-  // document.querySelector("#applicant-phone").value = "";
-  // NEW: reset the form, then fill in the email
   applyForm.reset();
+  renderProgramDocumentRequirements(program.requirements ?? []);
   clearSignature();
   updateSignatureMode();
   document.querySelector("#applicant-email").value = data.session.user.email ?? "";
@@ -228,54 +301,6 @@ for (const tab of document.querySelectorAll(".filter-tabs .tab")) {
   });
 }
 
-// ===== OLD submit handler (kept for reference, replaced by the new one below) =====
-/*
-applyForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  if (!selectedProgram) return;
-
-  const sessionResult = await supabase.auth.getSession();
-  if (sessionResult.error) {
-    applyMessage.textContent = `Could not verify sign-in: ${sessionResult.error.message}`;
-    return;
-  }
-  if (!sessionResult.data.session) {
-    applyMessage.textContent = "Your session expired. Sign in again to submit your application.";
-    return;
-  }
-  const applicantName = document.querySelector("#applicant-name").value.trim();
-  if (applicantName.length < 2) {
-    applyMessage.textContent = "Enter your full name.";
-    return;
-  }
-  const phone = document.querySelector("#applicant-phone").value.trim();
-  if (phone.length < 5) {
-    applyMessage.textContent = "Please enter a valid phone number.";
-    return;
-  }
-
-  submitButton.disabled = true;
-  applyMessage.textContent = "Submitting your application…";
-  const { error } = await supabase.rpc("submit_application", {
-    p_program_id: selectedProgram.id,
-    p_applicant_name: applicantName,
-    p_applicant_phone: phone,
-  });
-  submitButton.disabled = false;
-
-  if (error) {
-    applyMessage.textContent = `Could not submit application: ${error.message}`;
-    return;
-  }
-
-  applyDialog.close();
-  applyForm.reset();
-  setMessage("Application submitted. Sign in to your account to track its status.");
-}
-);
-*/
-
-// ===== NEW: submit handler with the full application form =====
 applyForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!selectedProgram) return;
@@ -297,9 +322,9 @@ applyForm.addEventListener("submit", async (event) => {
   const age = Number(document.querySelector("#applicant-age").value);
   const sex = document.querySelector("#applicant-sex").value;
   const address = document.querySelector("#applicant-address").value.trim();
-  const idFile = document.querySelector("#applicant-id-file").files[0];
   const signatureMode = document.querySelector('input[name="signature-mode"]:checked').value;
   const signatureFile = document.querySelector("#signature-file").files[0];
+  const requiredDocuments = [...programDocumentRequirements.querySelectorAll("input[type='file']")];
 
   if (firstName.length < 2 || lastName.length < 2) {
     applyMessage.textContent = "Enter your first and last name.";
@@ -317,10 +342,6 @@ applyForm.addEventListener("submit", async (event) => {
     applyMessage.textContent = "Enter your complete address.";
     return;
   }
-  if (!idFile) {
-    applyMessage.textContent = "Upload a photo of your valid government ID.";
-    return;
-  }
   if (signatureMode === "draw" && !hasDrawn) {
     applyMessage.textContent = "Please draw your signature.";
     return;
@@ -329,19 +350,59 @@ applyForm.addEventListener("submit", async (event) => {
     applyMessage.textContent = "Upload a photo of your signature.";
     return;
   }
+  if (requiredDocuments.some((input) => !input.files.length)) {
+    applyMessage.textContent = "Upload every required program document.";
+    return;
+  }
 
   submitButton.disabled = true;
   applyMessage.textContent = "Submitting your application…";
 
+  const uploadedPaths = [];
+  let replacedFilePaths = [];
   try {
     const userId = session.user.id;
-    const idPath = await uploadFile(idFile, userId, "gov-id");
     const signature = signatureMode === "draw"
       ? await new Promise((resolve) => signatureCanvas.toBlob(resolve, "image/png"))
       : signatureFile;
     const signaturePath = await uploadFile(signature, userId, "signature");
+    uploadedPaths.push(signaturePath);
+    const documents = [];
+    let idPath = null;
+    for (const input of requiredDocuments) {
+      const path = await uploadFile(input.files[0], userId, "program-document");
+      uploadedPaths.push(path);
+      if (/^(valid )?government id$/i.test(input.dataset.requirementName.trim())) idPath = path;
+      documents.push({
+        requirement_name: input.dataset.requirementName,
+        storage_path: path,
+      });
+    }
 
-    const { error } = await supabase.rpc("submit_application", {
+    const { data: rejectedApplications, error: rejectedApplicationsError } = await supabase
+      .from("applications")
+      .select("id,id_path,signature_path")
+      .eq("applicant_user_id", userId)
+      .eq("program_id", selectedProgram.id)
+      .eq("status", "rejected");
+    if (rejectedApplicationsError) throw rejectedApplicationsError;
+
+    replacedFilePaths = (rejectedApplications ?? []).flatMap((application) => [
+      application.id_path,
+      application.signature_path,
+    ]).filter(Boolean);
+    const rejectedApplicationIds = (rejectedApplications ?? []).map((application) => application.id);
+    if (rejectedApplicationIds.length) {
+      const { data: rejectedDocuments, error: rejectedDocumentsError } = await supabase
+        .from("application_documents")
+        .select("storage_path")
+        .in("application_id", rejectedApplicationIds);
+      if (rejectedDocumentsError) throw rejectedDocumentsError;
+      replacedFilePaths.push(...(rejectedDocuments ?? []).map((document) => document.storage_path));
+      replacedFilePaths = [...new Set(replacedFilePaths)];
+    }
+
+    const { error } = await supabase.rpc("submit_application_with_documents", {
       p_program_id: selectedProgram.id,
       p_first_name: firstName,
       p_middle_name: middleName,
@@ -351,12 +412,33 @@ applyForm.addEventListener("submit", async (event) => {
       p_address: address,
       p_id_path: idPath,
       p_signature_path: signaturePath,
+      p_documents: documents,
     });
     if (error) throw error;
   } catch (error) {
     submitButton.disabled = false;
-    applyMessage.textContent = `Could not submit application: ${error.message}`;
+    let cleanupMessage = "";
+    if (uploadedPaths.length) {
+      try {
+        const { error: cleanupError } = await supabase.storage.from("application-files").remove(uploadedPaths);
+        if (cleanupError) cleanupMessage = ` Uploaded files could not be cleaned up: ${cleanupError.message}`;
+      } catch (cleanupError) {
+        cleanupMessage = ` Uploaded files could not be cleaned up: ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`;
+      }
+    }
+    applyMessage.textContent = `Could not submit application: ${error.message}.${cleanupMessage}`;
     return;
+  }
+
+  let replacementCleanupWarning = "";
+  if (replacedFilePaths.length) {
+    applyMessage.textContent = "Application submitted. Cleaning up replaced application files…";
+    try {
+      const { error } = await supabase.storage.from("application-files").remove(replacedFilePaths);
+      if (error) replacementCleanupWarning = ` Previous rejected files could not be removed: ${error.message}`;
+    } catch (error) {
+      replacementCleanupWarning = ` Previous rejected files could not be removed: ${error instanceof Error ? error.message : String(error)}`;
+    }
   }
 
   submitButton.disabled = false;
@@ -364,10 +446,13 @@ applyForm.addEventListener("submit", async (event) => {
   applyForm.reset();
   clearSignature();
   updateSignatureMode();
-  setMessage("Application submitted. Sign in to your account to track its status.");
+  userApplicationsByProgram.set(selectedProgram.id, { status: "pending" });
+  renderPrograms();
+  setMessage(
+    `Application submitted. Sign in to your account to track its status.${replacementCleanupWarning}`,
+    Boolean(replacementCleanupWarning),
+  );
 });
-// ===== END NEW =====
-
 async function initializeHomePage() {
   const { data, error } = await supabase.auth.getSession();
   if (error) {
